@@ -148,42 +148,72 @@ def _validate_interfaces(spec: DoqlSpec) -> list[ValidationIssue]:
     return issues
 
 
+def _validate_twin_binding(twin: Any, path: str) -> list[ValidationIssue]:
+    """Validate a digital twin's source, subject, authorization and safety flags."""
+    issues: list[ValidationIssue] = []
+    if not twin.source:
+        issues.append(ValidationIssue(path, "source is required", "error"))
+    if twin.subject != "self":
+        issues.append(ValidationIssue(path, "Only subject=self is safe in v1", "error"))
+    if twin.authorization not in {"aql+subject", "subject"}:
+        issues.append(ValidationIssue(path, "authorization must be aql+subject or subject", "error"))
+    if not twin.read_only:
+        issues.append(ValidationIssue(path, "Digital twin self view must be read-only", "error"))
+    if not twin.audit:
+        issues.append(ValidationIssue(path, "Digital twin access must be audited", "error"))
+    if not twin.fields:
+        issues.append(ValidationIssue(path, "Explicit fields allowlist is required", "error"))
+    return issues
+
+
+def _validate_twin_limits(twin: Any, path: str) -> list[ValidationIssue]:
+    """Validate digital twin field/redaction list sizes and uniqueness."""
+    issues: list[ValidationIssue] = []
+    if len(twin.fields) > 200 or len(twin.redact) > 200:
+        issues.append(ValidationIssue(path, "Digital twin field lists cannot exceed 200 entries", "error"))
+    if len(twin.fields) != len(set(twin.fields)):
+        issues.append(ValidationIssue(path, "Digital twin fields must be unique", "error"))
+    if len(twin.redact) != len(set(twin.redact)):
+        issues.append(ValidationIssue(path, "Digital twin redaction paths must be unique", "error"))
+    return issues
+
+
+def _validate_twin_routes(twin: Any, path: str) -> list[ValidationIssue]:
+    """Validate digital twin subject-field and route names."""
+    issues: list[ValidationIssue] = []
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", twin.subject_field):
+        issues.append(ValidationIssue(path, "subject-field must be a safe field name", "error"))
+    if not twin.route.startswith("/") or ".." in twin.route:
+        issues.append(ValidationIssue(path, "route must be an absolute safe path", "error"))
+    return issues
+
+
+def _validate_twin_field_names(
+    twin: Any, path: str, forbidden: tuple[str, ...]
+) -> list[ValidationIssue]:
+    """Validate digital twin field and redaction path names."""
+    issues: list[ValidationIssue] = []
+    for field in twin.fields:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", field):
+            issues.append(ValidationIssue(path, f"Invalid field name '{field}'", "error"))
+        if any(fragment in field.lower() for fragment in forbidden):
+            issues.append(ValidationIssue(path, f"Sensitive field '{field}' cannot be exposed", "error"))
+    for field in twin.redact:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*", field):
+            issues.append(ValidationIssue(path, f"Invalid redaction path '{field}'", "error"))
+    return issues
+
+
 def _validate_digital_twins(spec: DoqlSpec) -> list[ValidationIssue]:
     """Digital-twin views must be self-bound, read-only and field-allowlisted."""
     issues: list[ValidationIssue] = []
     forbidden = ("password", "secret", "token", "credential", "private_key")
     for twin in spec.digital_twins:
         path = f"DIGITAL_TWIN {twin.name}"
-        if not twin.source:
-            issues.append(ValidationIssue(path, "source is required", "error"))
-        if twin.subject != "self":
-            issues.append(ValidationIssue(path, "Only subject=self is safe in v1", "error"))
-        if twin.authorization not in {"aql+subject", "subject"}:
-            issues.append(ValidationIssue(path, "authorization must be aql+subject or subject", "error"))
-        if not twin.read_only:
-            issues.append(ValidationIssue(path, "Digital twin self view must be read-only", "error"))
-        if not twin.audit:
-            issues.append(ValidationIssue(path, "Digital twin access must be audited", "error"))
-        if not twin.fields:
-            issues.append(ValidationIssue(path, "Explicit fields allowlist is required", "error"))
-        if len(twin.fields) > 200 or len(twin.redact) > 200:
-            issues.append(ValidationIssue(path, "Digital twin field lists cannot exceed 200 entries", "error"))
-        if len(twin.fields) != len(set(twin.fields)):
-            issues.append(ValidationIssue(path, "Digital twin fields must be unique", "error"))
-        if len(twin.redact) != len(set(twin.redact)):
-            issues.append(ValidationIssue(path, "Digital twin redaction paths must be unique", "error"))
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", twin.subject_field):
-            issues.append(ValidationIssue(path, "subject-field must be a safe field name", "error"))
-        if not twin.route.startswith("/") or ".." in twin.route:
-            issues.append(ValidationIssue(path, "route must be an absolute safe path", "error"))
-        for field in twin.fields:
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", field):
-                issues.append(ValidationIssue(path, f"Invalid field name '{field}'", "error"))
-            if any(fragment in field.lower() for fragment in forbidden):
-                issues.append(ValidationIssue(path, f"Sensitive field '{field}' cannot be exposed", "error"))
-        for field in twin.redact:
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*", field):
-                issues.append(ValidationIssue(path, f"Invalid redaction path '{field}'", "error"))
+        issues.extend(_validate_twin_binding(twin, path))
+        issues.extend(_validate_twin_limits(twin, path))
+        issues.extend(_validate_twin_routes(twin, path))
+        issues.extend(_validate_twin_field_names(twin, path, forbidden))
     return issues
 
 
