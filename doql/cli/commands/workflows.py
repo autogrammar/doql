@@ -14,6 +14,30 @@ import pathlib
 from ...workflows import declared_dependencies, find_declaration, workflow_commands
 
 
+def _render_json(declaration: pathlib.Path, workflows: dict, dependencies: dict) -> None:
+    payload = {
+        "file": str(declaration),
+        "workflows": {name: [list(command) for command in commands] for name, commands in workflows.items()},
+        "dependencies": {group: list(entries) for group, entries in dependencies.items()},
+    }
+    print(json.dumps(payload, indent=2, sort_keys=True))
+
+
+def _render_text(declaration: pathlib.Path, workflows: dict, dependencies: dict) -> None:
+    print(f"📋 {declaration}")
+    if dependencies:
+        print("\ndependencies:")
+        for group, entries in sorted(dependencies.items()):
+            print(f"  {group}: {', '.join(entries)}")
+    print("\nworkflows:")
+    for name, commands in sorted(workflows.items()):
+        if not commands:
+            print(f"  {name}: (no commands)")
+            continue
+        for command in commands:
+            print(f"  {name}: {' '.join(command)}")
+
+
 def cmd_workflows(args: argparse.Namespace) -> int:
     """Print declared workflows; return 1 when the project has no declaration."""
     root = pathlib.Path(getattr(args, "dir", None) or ".").resolve()
@@ -29,24 +53,8 @@ def cmd_workflows(args: argparse.Namespace) -> int:
     dependencies = declared_dependencies(declaration)
 
     if getattr(args, "format", "text") == "json":
-        payload = {
-            "file": str(declaration),
-            "workflows": {name: [list(command) for command in commands] for name, commands in workflows.items()},
-            "dependencies": {group: list(entries) for group, entries in dependencies.items()},
-        }
-        print(json.dumps(payload, indent=2, sort_keys=True))
+        _render_json(declaration, workflows, dependencies)
         return 0
 
-    print(f"📋 {declaration}")
-    if dependencies:
-        print("\ndependencies:")
-        for group, entries in sorted(dependencies.items()):
-            print(f"  {group}: {', '.join(entries)}")
-    print("\nworkflows:")
-    for name, commands in sorted(workflows.items()):
-        if not commands:
-            print(f"  {name}: (no commands)")
-            continue
-        for command in commands:
-            print(f"  {name}: {' '.join(command)}")
+    _render_text(declaration, workflows, dependencies)
     return 0
