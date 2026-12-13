@@ -116,3 +116,59 @@ def test_cli_resolve() -> None:
     with patch("sys.stdout") as mock_stdout:
         code = cli_main(["resolve", "read app metadata"])
         assert code == 0
+
+
+def test_materialize_file_copies_to_dest(tmp_path: Path) -> None:
+    src = tmp_path / "source.doql.less"
+    src.write_text('app { name: "Demo"; }\n', encoding="utf-8")
+    dest = tmp_path / "nested" / "copied.doql.less"
+    with patch("uri2doql.materialize.resolve_doql_file", return_value=src):
+        res = materialize_uri(f"doql://file/{src.name}", dest=str(dest))
+    assert res.ok is True
+    assert res.dest == str(dest.resolve())
+    assert res.selector == str(src)
+    assert res.source == f"file:{src}"
+    assert dest.read_text(encoding="utf-8") == 'app { name: "Demo"; }\n'
+
+
+def test_materialize_file_without_dest_returns_source(tmp_path: Path) -> None:
+    src = tmp_path / "source.doql.less"
+    src.write_text('app { name: "Demo"; }\n', encoding="utf-8")
+    with patch("uri2doql.materialize.resolve_doql_file", return_value=src):
+        res = materialize_uri(f"doql://file/{src.name}")
+    assert res.ok is True
+    assert res.dest == str(src)
+    assert res.selector == str(src)
+
+
+def test_materialize_block_requires_dest() -> None:
+    res = materialize_uri("doql://block/app")
+    assert res.ok is False
+    assert res.dest == ""
+    assert res.error == "block materialize requires --dest or ?dest="
+
+
+def test_materialize_unsupported_source() -> None:
+    res = materialize_uri("doql://unknown/x")
+    assert res.ok is False
+    assert res.error == "unsupported doql source: unknown"
+
+
+def test_materialize_generate_success_and_error_fallback(tmp_path: Path) -> None:
+    dest = tmp_path / "gen.doql.less"
+    ok_result = MagicMock(ok=True, error=None)
+    with patch("nlp2doql.pipeline.generate_spec", return_value=ok_result) as mock_gen:
+        res = materialize_uri("doql://generate?prompt=CRM", dest=str(dest))
+    assert res.ok is True
+    assert res.dest == str(dest.resolve())
+    assert res.selector == "generate"
+    assert res.keys == ["prompt"]
+    assert res.source == "nlp2doql"
+    mock_gen.assert_called_once_with("CRM", out_path=str(dest), validate=True)
+
+    fail_result = MagicMock(ok=False, error="bad prompt")
+    with patch("nlp2doql.pipeline.generate_spec", return_value=fail_result):
+        err_res = materialize_uri("doql://generate?prompt=CRM")
+    assert err_res.ok is False
+    assert err_res.dest == "app.doql.less"
+    assert err_res.error == "bad prompt"
