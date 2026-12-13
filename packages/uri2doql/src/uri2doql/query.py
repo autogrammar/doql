@@ -102,43 +102,60 @@ def _render_partial(spec: doql.DoqlSpec, parts: list[str]) -> str:
     raise ValueError(f"unsupported block path: {'/'.join(parts)}")
 
 
+def _find_named(items: Any, name: str, kind: str) -> Any:
+    found = next((item for item in items if item.name == name), None)
+    if found is None:
+        raise ValueError(f"{kind} not found: {name}")
+    return found
+
+
+def _find_interface(interfaces: Any, name: str) -> Any:
+    iface = next((i for i in interfaces if i.type == name or i.name == name), None)
+    if iface is None:
+        raise ValueError(f"interface not found: {name}")
+    return iface
+
+
+def _extract_app(spec: doql.DoqlSpec) -> dict[str, Any]:
+    return {
+        "name": spec.app_name,
+        "version": spec.version,
+        "description": spec.description,
+        "domain": spec.domain,
+        "languages": spec.languages,
+        "dependencies": spec.dependencies,
+    }
+
+
+def _extract_interface(spec: doql.DoqlSpec, parts: list[str]) -> Any:
+    iface = _find_interface(spec.interfaces, parts[1])
+    if len(parts) >= 4 and parts[2] == "page":
+        return _to_plain(_find_named(iface.pages, parts[3], "page"))
+    return _to_plain(iface)
+
+
+_NAMED_COLLECTIONS = {
+    "entity": ("entities", "entity"),
+    "workflow": ("workflows", "workflow"),
+    "environment": ("environments", "environment"),
+}
+
+
+def _extract_named(spec: doql.DoqlSpec, kind: str, name: str) -> Any:
+    attr, label = _NAMED_COLLECTIONS[kind]
+    return _to_plain(_find_named(getattr(spec, attr), name, label))
+
+
 def _extract_data(spec: doql.DoqlSpec, parts: list[str]) -> Any:
-    if not parts or parts[0] == "app":
-        return {
-            "name": spec.app_name,
-            "version": spec.version,
-            "description": spec.description,
-            "domain": spec.domain,
-            "languages": spec.languages,
-            "dependencies": spec.dependencies,
-        }
-    if parts[0] == "deploy":
+    kind = parts[0] if parts else "app"
+    if kind == "app":
+        return _extract_app(spec)
+    if kind == "deploy":
         return _to_plain(spec.deploy)
-    if parts[0] == "entity" and len(parts) >= 2:
-        entity = next((e for e in spec.entities if e.name == parts[1]), None)
-        if entity is None:
-            raise ValueError(f"entity not found: {parts[1]}")
-        return _to_plain(entity)
-    if parts[0] == "workflow" and len(parts) >= 2:
-        workflow = next((w for w in spec.workflows if w.name == parts[1]), None)
-        if workflow is None:
-            raise ValueError(f"workflow not found: {parts[1]}")
-        return _to_plain(workflow)
-    if parts[0] == "environment" and len(parts) >= 2:
-        env = next((e for e in spec.environments if e.name == parts[1]), None)
-        if env is None:
-            raise ValueError(f"environment not found: {parts[1]}")
-        return _to_plain(env)
-    if parts[0] == "interface" and len(parts) >= 2:
-        iface = next((i for i in spec.interfaces if i.type == parts[1] or i.name == parts[1]), None)
-        if iface is None:
-            raise ValueError(f"interface not found: {parts[1]}")
-        if len(parts) >= 4 and parts[2] == "page":
-            page = next((p for p in iface.pages if p.name == parts[3]), None)
-            if page is None:
-                raise ValueError(f"page not found: {parts[3]}")
-            return _to_plain(page)
-        return _to_plain(iface)
+    if kind in _NAMED_COLLECTIONS and len(parts) >= 2:
+        return _extract_named(spec, kind, parts[1])
+    if kind == "interface" and len(parts) >= 2:
+        return _extract_interface(spec, parts)
     raise ValueError(f"unsupported block path: {'/'.join(parts)}")
 
 
