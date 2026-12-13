@@ -25,6 +25,56 @@ def _sensitive(path: str) -> bool:
     return any(fragment in leaf for fragment in _SENSITIVE_FRAGMENTS)
 
 
+def _safe_container(
+    value: Mapping | list | tuple,
+    *,
+    path: str,
+    blocked: set[str],
+    redacted: list[str],
+    seen: set[int],
+    budget: list[int],
+    depth: int,
+) -> Any:
+    identity = id(value)
+    if identity in seen:
+        raise DigitalTwinAccessError("digital_twin_projection_cycle")
+    seen.add(identity)
+    try:
+        if isinstance(value, Mapping):
+            result: dict[str, Any] = {}
+            for key, child in value.items():
+                if not isinstance(key, str):
+                    raise DigitalTwinAccessError("digital_twin_projection_key_invalid")
+                child_path = f"{path}.{key}" if path else key
+                if child_path in blocked or _sensitive(child_path):
+                    redacted.append(child_path)
+                    continue
+                result[key] = _safe_value(
+                    child,
+                    path=child_path,
+                    blocked=blocked,
+                    redacted=redacted,
+                    seen=seen,
+                    budget=budget,
+                    depth=depth + 1,
+                )
+            return result
+        return [
+            _safe_value(
+                child,
+                path=path,
+                blocked=blocked,
+                redacted=redacted,
+                seen=seen,
+                budget=budget,
+                depth=depth + 1,
+            )
+            for child in value
+        ]
+    finally:
+        seen.remove(identity)
+
+
 def _safe_value(
     value: Any,
     *,
@@ -47,44 +97,15 @@ def _safe_value(
             raise DigitalTwinAccessError("digital_twin_projection_non_finite_number")
         return value
     if isinstance(value, (Mapping, list, tuple)):
-        identity = id(value)
-        if identity in seen:
-            raise DigitalTwinAccessError("digital_twin_projection_cycle")
-        seen.add(identity)
-        try:
-            if isinstance(value, Mapping):
-                result: dict[str, Any] = {}
-                for key, child in value.items():
-                    if not isinstance(key, str):
-                        raise DigitalTwinAccessError("digital_twin_projection_key_invalid")
-                    child_path = f"{path}.{key}" if path else key
-                    if child_path in blocked or _sensitive(child_path):
-                        redacted.append(child_path)
-                        continue
-                    result[key] = _safe_value(
-                        child,
-                        path=child_path,
-                        blocked=blocked,
-                        redacted=redacted,
-                        seen=seen,
-                        budget=budget,
-                        depth=depth + 1,
-                    )
-                return result
-            return [
-                _safe_value(
-                    child,
-                    path=path,
-                    blocked=blocked,
-                    redacted=redacted,
-                    seen=seen,
-                    budget=budget,
-                    depth=depth + 1,
-                )
-                for child in value
-            ]
-        finally:
-            seen.remove(identity)
+        return _safe_container(
+            value,
+            path=path,
+            blocked=blocked,
+            redacted=redacted,
+            seen=seen,
+            budget=budget,
+            depth=depth,
+        )
     raise DigitalTwinAccessError("digital_twin_projection_value_invalid")
 
 
