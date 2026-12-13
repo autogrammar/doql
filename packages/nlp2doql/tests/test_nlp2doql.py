@@ -123,3 +123,34 @@ def test_cli_generate(tmp_path: Path) -> None:
     assert code == 0
     assert out.is_file()
     assert "Contact" in out.read_text(encoding="utf-8")
+
+
+def test_cli_dispatch_doctor_json_validate_error_apply_and_edit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    assert cli_main(["doctor", "--json"]) == 0
+    doc_payload = json.loads(capsys.readouterr().out)
+    assert doc_payload["python_doql"] is True
+
+    bad_file = tmp_path / "bad.doql.less"
+    bad_file.write_text("invalid syntax {", encoding="utf-8")
+    assert cli_main(["validate", str(bad_file), "--json"]) == 1
+    val_payload = json.loads(capsys.readouterr().out)
+    assert val_payload["ok"] is False
+
+    manifest = tmp_path / "app.doql.less"
+    manifest.write_text('app {\n  name: "Old";\n}\n', encoding="utf-8")
+    replacement = tmp_path / "new.block"
+    replacement.write_text('app {\n  name: "New";\n}\n', encoding="utf-8")
+
+    assert cli_main(["edit", "edit app block", "--file", str(manifest), "--with", str(replacement), "--json"]) == 0
+    edit_payload = json.loads(capsys.readouterr().out)
+    assert edit_payload["ok"] is True
+    assert edit_payload["action"] == "patch"
+    assert 'name: "New"' in manifest.read_text(encoding="utf-8")
+
+    assert cli_main(["apply", "query app", "--file", str(manifest), "--json"]) == 0
+    apply_payload = json.loads(capsys.readouterr().out)
+    assert apply_payload["ok"] is True
