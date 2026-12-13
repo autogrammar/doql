@@ -1,0 +1,27 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-023",
+  "summary": "Reduce nlp2doql and uri2doql cli main complexity",
+  "workstream": "core",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-023/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "packages/nlp2doql/src/nlp2doql/cli.py",
+    "packages/nlp2doql/tests/test_nlp2doql.py",
+    "packages/uri2doql/src/uri2doql/cli.py",
+    "packages/uri2doql/tests/test_uri2doql.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

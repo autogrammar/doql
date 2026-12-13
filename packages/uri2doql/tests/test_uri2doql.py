@@ -209,3 +209,43 @@ def test_resolve_prompt_entity_workflow_and_cli_with_file() -> None:
         "doql://block/interface/cli/page/doql?file=app.doql.less",
         "doql://block/entity/Contact?file=app.doql.less",
     }
+
+
+def test_cli_dispatch_query_resolve_patch_update_append_apply(
+    tmp_path: Path, capsys
+) -> None:
+    manifest = tmp_path / "app.doql.less"
+    manifest.write_text('app {\n  name: "Start";\n}\n', encoding="utf-8")
+
+    assert cli_main(["query", "--uri", f"doql://block/app?file={manifest}", "--json"]) == 0
+    q_payload = json.loads(capsys.readouterr().out)
+    assert q_payload["ok"] is True
+
+    assert cli_main(["resolve", "generate crm", "--json"]) == 0
+    r_payload = json.loads(capsys.readouterr().out)
+    assert isinstance(r_payload, list) and len(r_payload) >= 1
+
+    blk = tmp_path / "blk.less"
+    blk.write_text('app {\n  name: "Patched";\n}\n', encoding="utf-8")
+    assert cli_main(["patch", "--uri", f"doql://block/app?file={manifest}", "--with", str(blk)]) == 0
+    p_payload = json.loads(capsys.readouterr().out)
+    assert p_payload["ok"] is True
+
+    blk.write_text('app {\n  name: "Updated";\n}\n', encoding="utf-8")
+    assert cli_main(["update", "--uri", f"doql://block/app?file={manifest}", "--with", str(blk)]) == 0
+    u_payload = json.loads(capsys.readouterr().out)
+    assert u_payload["ok"] is True
+
+    extra = tmp_path / "extra.less"
+    extra.write_text('\nentity[name="Note"] {\n  text: string;\n}\n', encoding="utf-8")
+    assert cli_main(["append", "--file", str(manifest), "--with", str(extra)]) == 0
+    a_payload = json.loads(capsys.readouterr().out)
+    assert a_payload["ok"] is True
+
+    blk.write_text('app {\n  name: "Applied";\n}\n', encoding="utf-8")
+    assert cli_main([
+        "apply", "--uri", f"doql://block/app?file={manifest}", "--mode", "patch", "--with", str(blk), "--file", str(manifest),
+    ]) == 0
+    m_payload = json.loads(capsys.readouterr().out)
+    assert m_payload["ok"] is True
+    assert 'name: "Applied"' in manifest.read_text(encoding="utf-8")

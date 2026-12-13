@@ -6,13 +6,15 @@ import argparse
 import json
 import shutil
 import sys
+from collections.abc import Callable
+from pathlib import Path
 
 from nlp2doql.apply import apply_nl, edit_nl
 from nlp2doql.pipeline import generate_spec
 from nlp2doql.validate import validate_doql_file
 
 
-def main(argv: list[str] | None = None) -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Natural language control of DOQL manifests")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -47,99 +49,115 @@ def main(argv: list[str] | None = None) -> int:
 
     doctor = sub.add_parser("doctor", help="Check doql dependency availability")
     doctor.add_argument("--json", action="store_true")
+    return parser
 
-    args = parser.parse_args(argv)
 
-    if args.cmd == "doctor":
-        status = {
-            "doql": shutil.which("doql") is not None,
-            "python_doql": False,
-        }
-        try:
-            import doql  # noqa: F401
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    status: dict[str, object] = {
+        "doql": shutil.which("doql") is not None,
+        "python_doql": False,
+    }
+    try:
+        import doql
 
-            status["python_doql"] = True
-            status["doql_version"] = doql.__version__
-        except ImportError:
-            status["doql_version"] = None
-        if args.json:
-            print(json.dumps(status, indent=2))
-        else:
-            print(f"doql CLI: {'ok' if status['doql'] else 'missing'}")
-            print(f"doql module: {'ok' if status['python_doql'] else 'missing'}")
-            if status.get("doql_version"):
-                print(f"doql version: {status['doql_version']}")
-        return 0 if status["python_doql"] else 1
+        status["python_doql"] = True
+        status["doql_version"] = doql.__version__
+    except ImportError:
+        status["doql_version"] = None
+    if args.json:
+        print(json.dumps(status, indent=2))
+    else:
+        print(f"doql CLI: {'ok' if status['doql'] else 'missing'}")
+        print(f"doql module: {'ok' if status['python_doql'] else 'missing'}")
+        if status.get("doql_version"):
+            print(f"doql version: {status['doql_version']}")
+    return 0 if status["python_doql"] else 1
 
-    if args.cmd == "validate":
-        result = validate_doql_file(args.path)
-        if args.json:
-            print(json.dumps(result, indent=2))
-        else:
-            if result.get("ok"):
-                print("ok")
-            else:
-                for err in result.get("errors") or result.get("parse_errors") or []:
-                    print(f"error: {err}", file=sys.stderr)
-                if result.get("error"):
-                    print(f"error: {result['error']}", file=sys.stderr)
-        return 0 if result.get("ok") else 1
 
-    if args.cmd == "apply":
-        content = open(args.with_file, encoding="utf-8").read() if args.with_file else None
-        result = apply_nl(args.prompt, file=args.file, content=content, dest=args.dest)
-        if args.json:
-            print(json.dumps(result.to_dict(), indent=2))
-        else:
-            if result.error:
-                print(f"error: {result.error}", file=sys.stderr)
-            if result.output:
-                print(result.output.rstrip())
-        return 0 if result.ok else 1
+def _cmd_validate(args: argparse.Namespace) -> int:
+    result = validate_doql_file(args.path)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif result.get("ok"):
+        print("ok")
+    else:
+        for err in result.get("errors") or result.get("parse_errors") or []:
+            print(f"error: {err}", file=sys.stderr)
+        if result.get("error"):
+            print(f"error: {result['error']}", file=sys.stderr)
+    return 0 if result.get("ok") else 1
 
-    if args.cmd == "edit":
-        content = open(args.with_file, encoding="utf-8").read()
-        result = edit_nl(args.prompt, file=args.file, content=content)
-        if args.json:
-            print(json.dumps(result.to_dict(), indent=2))
-        else:
-            if result.error:
-                print(f"error: {result.error}", file=sys.stderr)
-            if result.output:
-                print(result.output.rstrip())
-        return 0 if result.ok else 1
 
-    if args.cmd == "generate":
-        result = generate_spec(
-            args.prompt,
-            out_path=args.out,
-            use_llm=args.llm,
-            model=args.model,
-            validate=args.validate,
+def _cmd_apply(args: argparse.Namespace) -> int:
+    content = Path(args.with_file).read_text(encoding="utf-8") if args.with_file else None
+    result = apply_nl(args.prompt, file=args.file, content=content, dest=args.dest)
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        if result.error:
+            print(f"error: {result.error}", file=sys.stderr)
+        if result.output:
+            print(result.output.rstrip())
+    return 0 if result.ok else 1
+
+
+def _cmd_edit(args: argparse.Namespace) -> int:
+    content = Path(args.with_file).read_text(encoding="utf-8")
+    result = edit_nl(args.prompt, file=args.file, content=content)
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        if result.error:
+            print(f"error: {result.error}", file=sys.stderr)
+        if result.output:
+            print(result.output.rstrip())
+    return 0 if result.ok else 1
+
+
+def _cmd_generate(args: argparse.Namespace) -> int:
+    result = generate_spec(
+        args.prompt,
+        out_path=args.out,
+        use_llm=args.llm,
+        model=args.model,
+        validate=args.validate,
+    )
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "ok": result.ok,
+                    "doql": result.doql,
+                    "planner": result.plan.planner,
+                    "output_path": result.output_path,
+                    "validation": result.validation,
+                    "error": result.error,
+                },
+                indent=2,
+            ),
         )
-        if args.json:
-            print(
-                json.dumps(
-                    {
-                        "ok": result.ok,
-                        "doql": result.doql,
-                        "planner": result.plan.planner,
-                        "output_path": result.output_path,
-                        "validation": result.validation,
-                        "error": result.error,
-                    },
-                    indent=2,
-                ),
-            )
-        else:
-            if result.error:
-                print(f"error: {result.error}", file=sys.stderr)
-            if result.output_path:
-                print(f"wrote: {result.output_path}")
-            print(result.doql)
-        return 0 if result.ok else 1
+    else:
+        if result.error:
+            print(f"error: {result.error}", file=sys.stderr)
+        if result.output_path:
+            print(f"wrote: {result.output_path}")
+        print(result.doql)
+    return 0 if result.ok else 1
 
-    return 1
+
+_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "doctor": _cmd_doctor,
+    "validate": _cmd_validate,
+    "apply": _cmd_apply,
+    "edit": _cmd_edit,
+    "generate": _cmd_generate,
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    handler = _HANDLERS.get(args.cmd)
+    return handler(args) if handler is not None else 1
 
 
 if __name__ == "__main__":
