@@ -172,3 +172,40 @@ def test_materialize_generate_success_and_error_fallback(tmp_path: Path) -> None
     assert err_res.ok is False
     assert err_res.dest == "app.doql.less"
     assert err_res.error == "bad prompt"
+
+
+def test_resolve_prompt_empty_returns_empty() -> None:
+    assert resolve_prompt_to_doql_uri("") == []
+    assert resolve_prompt_to_doql_uri("   ") == []
+
+
+def test_resolve_prompt_generate_file_and_dedupe() -> None:
+    hits = resolve_prompt_to_doql_uri(
+        "generate app contact kontakt from app.doql",
+        file="custom.doql.less",
+        dest="out.doql.less",
+    )
+    uris = [h.uri for h in hits]
+    assert hits[0].match_reason == "nlp2doql:generate"
+    assert hits[0].confidence == 0.85
+    assert "dest=out.doql.less" in hits[0].uri
+    assert [h.confidence for h in hits] == sorted((h.confidence for h in hits), reverse=True)
+    assert len(uris) == len(set(uris))
+    assert any(h.match_reason == "file:doql_manifest" and "custom.doql.less" in h.uri for h in hits)
+    assert sum(1 for h in hits if h.match_reason == "block:contact") == 1
+
+
+def test_resolve_prompt_entity_workflow_and_cli_with_file() -> None:
+    plain = resolve_prompt_to_doql_uri("install test cli contact")
+    assert {h.uri for h in plain} == {
+        "doql://block/workflow/install",
+        "doql://block/workflow/test",
+        "doql://block/interface/cli/page/doql",
+        "doql://block/entity/Contact",
+    }
+    scoped = resolve_prompt_to_doql_uri("workflow cli contact", file="app.doql.less")
+    assert {h.uri for h in scoped} == {
+        "doql://block/workflow/install?file=app.doql.less",
+        "doql://block/interface/cli/page/doql?file=app.doql.less",
+        "doql://block/entity/Contact?file=app.doql.less",
+    }
