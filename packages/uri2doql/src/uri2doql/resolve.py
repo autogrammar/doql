@@ -23,19 +23,72 @@ class ResolvedDoqlUri:
         }
 
 
+_GENERATE_HINTS = ("generate", "wygeneruj", "stwórz", "create", "build app")
+_APP_HINTS = ("app", "manifest", "projekt", "project")
+_FILE_HINTS = (".doql", "doql file", "plik doql", "app.doql")
+_WORKFLOW_HINTS = frozenset({"workflow", "install", "test"})
+_ENTITY_HINTS: dict[str, str] = {
+    "contact": "Contact",
+    "kontakt": "Contact",
+    "workflow": "install",
+    "install": "install",
+    "test": "test",
+    "cli": "cli",
+}
+
+
+def _block_uri(file: str | None, *parts: str) -> str:
+    if file:
+        return uri_for_block(*parts, file=file)
+    return "doql://block/" + "/".join(parts)
+
+
+def _resolve_entity_hits(normalized: str, *, file: str | None) -> list[ResolvedDoqlUri]:
+    hits: list[ResolvedDoqlUri] = []
+    for hint, name in _ENTITY_HINTS.items():
+        if hint not in normalized:
+            continue
+        if hint in _WORKFLOW_HINTS:
+            uri = _block_uri(file, "workflow", name)
+        elif hint == "cli":
+            uri = _block_uri(file, "interface", "cli", "page", "doql")
+        else:
+            uri = _block_uri(file, "entity", name)
+        hits.append(
+            ResolvedDoqlUri(
+                uri=uri,
+                confidence=0.72,
+                match_reason=f"block:{name.lower()}",
+            ),
+        )
+    return hits
+
+
+def _dedupe_by_confidence(hits: list[ResolvedDoqlUri]) -> list[ResolvedDoqlUri]:
+    seen: set[str] = set()
+    unique: list[ResolvedDoqlUri] = []
+    for hit in sorted(hits, key=lambda h: h.confidence, reverse=True):
+        if hit.uri in seen:
+            continue
+        seen.add(hit.uri)
+        unique.append(hit)
+    return unique
+
+
 def resolve_prompt_to_doql_uri(
     prompt: str,
     *,
     file: str | None = None,
     dest: str | None = None,
 ) -> list[ResolvedDoqlUri]:
+    """Resolve a natural-language prompt into ranked ``doql://`` URI candidates."""
     normalized = re.sub(r"\s+", " ", prompt.lower().strip())
     if not normalized:
         return []
 
     hits: list[ResolvedDoqlUri] = []
 
-    if any(h in normalized for h in ("generate", "wygeneruj", "stwórz", "create", "build app")):
+    if any(h in normalized for h in _GENERATE_HINTS):
         hits.append(
             ResolvedDoqlUri(
                 uri=uri_for_generate(prompt, dest=dest),
@@ -44,41 +97,18 @@ def resolve_prompt_to_doql_uri(
             ),
         )
 
-    if any(h in normalized for h in ("app", "manifest", "projekt", "project")):
-        uri = uri_for_block("app", file=file) if file else "doql://block/app"
+    if any(h in normalized for h in _APP_HINTS):
         hits.append(
-            ResolvedDoqlUri(uri=uri, confidence=0.78, match_reason="block:app"),
+            ResolvedDoqlUri(
+                uri=_block_uri(file, "app"),
+                confidence=0.78,
+                match_reason="block:app",
+            ),
         )
 
-    entity_hints = {
-        "contact": "Contact",
-        "kontakt": "Contact",
-        "workflow": "install",
-        "install": "install",
-        "test": "test",
-        "cli": "cli",
-    }
-    for hint, name in entity_hints.items():
-        if hint in normalized:
-            if hint in {"workflow", "install", "test"}:
-                uri = uri_for_block("workflow", name, file=file) if file else f"doql://block/workflow/{name}"
-            elif hint == "cli":
-                uri = (
-                    uri_for_block("interface", "cli", "page", "doql", file=file)
-                    if file
-                    else "doql://block/interface/cli/page/doql"
-                )
-            else:
-                uri = uri_for_block("entity", name, file=file) if file else f"doql://block/entity/{name}"
-            hits.append(
-                ResolvedDoqlUri(
-                    uri=uri,
-                    confidence=0.72,
-                    match_reason=f"block:{name.lower()}",
-                ),
-            )
+    hits.extend(_resolve_entity_hits(normalized, file=file))
 
-    if any(h in normalized for h in (".doql", "doql file", "plik doql", "app.doql")):
+    if any(h in normalized for h in _FILE_HINTS):
         path = file or "app.doql.less"
         hits.append(
             ResolvedDoqlUri(
@@ -88,11 +118,4 @@ def resolve_prompt_to_doql_uri(
             ),
         )
 
-    seen: set[str] = set()
-    unique: list[ResolvedDoqlUri] = []
-    for hit in sorted(hits, key=lambda h: h.confidence, reverse=True):
-        if hit.uri in seen:
-            continue
-        seen.add(hit.uri)
-        unique.append(hit)
-    return unique
+    return _dedupe_by_confidence(hits)
