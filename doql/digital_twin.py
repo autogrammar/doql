@@ -26,7 +26,7 @@ def _sensitive(path: str) -> bool:
 
 
 def _safe_container(
-    value: Mapping | list | tuple,
+    value: Mapping[str, Any] | list[Any] | tuple[Any, ...],
     *,
     path: str,
     blocked: set[str],
