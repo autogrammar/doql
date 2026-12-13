@@ -22,72 +22,95 @@ from .context import BuildContext, build_context, load_spec
 from .lockfile import write_lockfile
 
 
+def _watch_with_watchfiles(paths: list[Path], callback: Callable[[], None]) -> bool:
+    """Watch *paths* via ``watchfiles``; return False if unavailable."""
+    try:
+        from watchfiles import watch  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+    print("👀 Watching (watchfiles) — Ctrl-C to stop")
+    for _changes in watch(*paths, recursive=False):
+        callback()
+    return True
+
+
+def _make_watchdog_handler(base_cls: type[Any], callback: Callable[[], None]) -> Any:
+    """Create a debounced watchdog handler class ignoring directory events."""
+
+    class _Handler(base_cls):  # type: ignore[misc]
+        def __init__(self, cb: Callable[[], None]) -> None:
+            self._cb = cb
+            self._last = 0.0
+
+        def on_modified(self, event: Any) -> None:
+            if event.is_directory:
+                return
+            now = time.time()
+            if now - self._last < 0.5:
+                return
+            self._last = now
+            self._cb()
+
+    return _Handler(callback)
+
+
+def _watch_with_watchdog(paths: list[Path], callback: Callable[[], None]) -> bool:
+    """Watch *paths* via ``watchdog``; return False if unavailable."""
+    try:
+        from watchdog.events import FileSystemEventHandler  # type: ignore[import-not-found]
+        from watchdog.observers import Observer  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+
+    print("👀 Watching (watchdog) — Ctrl-C to stop")
+    observer = Observer()
+    for p in paths:
+        observer.schedule(_make_watchdog_handler(FileSystemEventHandler, callback), str(p.parent), recursive=False)
+    observer.start()
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        observer.stop()
+    observer.join()
+    return True
+
+
+def _poll_paths_once(paths: list[Path], mtimes: dict[str, float]) -> bool:
+    """Check *paths* once against cached *mtimes* and update them in place."""
+    changed = False
+    for p in paths:
+        if not p.exists():
+            continue
+        m = p.stat().st_mtime
+        key = str(p)
+        if key not in mtimes or mtimes[key] != m:
+            mtimes[key] = m
+            changed = True
+    return changed
+
+
+def _watch_with_polling(paths: list[Path], callback: Callable[[], None]) -> None:
+    """Watch *paths* with a 1-second mtime polling fallback."""
+    print("👀 Watching (polling) — Ctrl-C to stop")
+    mtimes = {str(p): p.stat().st_mtime for p in paths if p.exists()}
+    while True:
+        time.sleep(1)
+        if _poll_paths_once(paths, mtimes):
+            callback()
+
+
 def _watch_files(paths: list[Path], callback: Callable[[], None]) -> None:
     """Watch *paths* for changes and invoke *callback*.
 
     Prefers ``watchfiles`` or ``watchdog`` when installed, otherwise falls
     back to a simple polling loop.
     """
-    # 1. Try watchfiles (modern, rust-based, lowest CPU)
-    try:
-        from watchfiles import watch  # type: ignore[import-not-found]
-        print("👀 Watching (watchfiles) — Ctrl-C to stop")
-        for changes in watch(*paths, recursive=False):
-            callback()
+    if _watch_with_watchfiles(paths, callback):
         return
-    except ImportError:
-        pass
-
-    # 2. Try watchdog (pure Python, stable)
-    try:
-        from watchdog.observers import Observer  # type: ignore[import-not-found]
-        from watchdog.events import FileSystemEventHandler  # type: ignore[import-not-found]
-
-        class _Handler(FileSystemEventHandler):  # type: ignore[misc]
-            def __init__(self, cb: Callable[[], None]) -> None:
-                self._cb = cb
-                self._last = 0.0
-
-            def on_modified(self, event: Any) -> None:
-                if event.is_directory:
-                    return
-                now = time.time()
-                if now - self._last < 0.5:
-                    return
-                self._last = now
-                self._cb()
-
-        print("👀 Watching (watchdog) — Ctrl-C to stop")
-        observer = Observer()
-        for p in paths:
-            observer.schedule(_Handler(callback), str(p.parent), recursive=False)
-        observer.start()
-        try:
-            while True:
-                time.sleep(1)
-        except KeyboardInterrupt:
-            observer.stop()
-        observer.join()
+    if _watch_with_watchdog(paths, callback):
         return
-    except ImportError:
-        pass
-
-    # 3. Polling fallback (no deps)
-    print("👀 Watching (polling) — Ctrl-C to stop")
-    mtimes = {str(p): p.stat().st_mtime for p in paths if p.exists()}
-    while True:
-        time.sleep(1)
-        changed = False
-        for p in paths:
-            if not p.exists():
-                continue
-            m = p.stat().st_mtime
-            key = str(p)
-            if key not in mtimes or mtimes[key] != m:
-                mtimes[key] = m
-                changed = True
-        if changed:
-            callback()
+    _watch_with_polling(paths, callback)
 
 
 def should_generate_interface(name: str, spec: DoqlSpec) -> bool:
