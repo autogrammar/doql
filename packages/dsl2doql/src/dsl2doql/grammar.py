@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+from collections.abc import Callable
 from typing import Any
 
 
@@ -24,6 +25,94 @@ def pick_flag(tokens: list[str], flag: str) -> str | None:
     return None
 
 
+def _set_flag(
+    cmd: dict[str, Any],
+    rest: list[str],
+    *flags: str,
+    key: str,
+    lower: bool = False,
+) -> None:
+    for flag in flags:
+        value = pick_flag(rest, flag)
+        if value:
+            cmd[key] = value.lower() if lower else value
+            return
+
+
+def _parse_query(rest: list[str]) -> dict[str, Any]:
+    cmd: dict[str, Any] = {"target": rest[0] if rest else ""}
+    _set_flag(cmd, rest, "FILE", key="file")
+    _set_flag(cmd, rest, "FORMAT", key="format", lower=True)
+    return cmd
+
+
+def _parse_validate(rest: list[str]) -> dict[str, Any]:
+    return {"path": rest[0] if rest else ""}
+
+
+def _parse_resolve(rest: list[str]) -> dict[str, Any]:
+    cmd: dict[str, Any] = {"text": " ".join(rest)}
+    _set_flag(cmd, rest, "FILE", key="file")
+    return cmd
+
+
+def _parse_patch_or_append(rest: list[str]) -> dict[str, Any]:
+    cmd: dict[str, Any] = {"target": rest[0] if rest else ""}
+    _set_flag(cmd, rest, "WITH", key="with_path")
+    _set_flag(cmd, rest, "FILE", key="file")
+    return cmd
+
+
+def _parse_materialize(rest: list[str]) -> dict[str, Any]:
+    cmd: dict[str, Any] = {"target": rest[0] if rest else ""}
+    _set_flag(cmd, rest, "TO", "DEST", key="dest")
+    _set_flag(cmd, rest, "FILE", key="file")
+    return cmd
+
+
+def _parse_apply(rest: list[str]) -> dict[str, Any]:
+    cmd: dict[str, Any] = {"target": rest[0] if rest else ""}
+    _set_flag(cmd, rest, "MODE", key="mode", lower=True)
+    _set_flag(cmd, rest, "TO", "DEST", key="dest")
+    _set_flag(cmd, rest, "WITH", key="with_path")
+    _set_flag(cmd, rest, "FILE", key="file")
+    return cmd
+
+
+def _parse_generate(rest: list[str]) -> dict[str, Any]:
+    cmd: dict[str, Any] = {"text": rest[0].strip('"').strip("'") if rest else ""}
+    _set_flag(cmd, rest, "OUT", key="out")
+    return cmd
+
+
+def _parse_convert(rest: list[str]) -> dict[str, Any]:
+    cmd: dict[str, Any] = {"source": rest[0] if rest else ""}
+    _set_flag(cmd, rest, "OUT", key="out")
+    return cmd
+
+
+def _parse_adopt(rest: list[str]) -> dict[str, Any]:
+    cmd: dict[str, Any] = {"root": rest[0] if rest else "."}
+    _set_flag(cmd, rest, "OUT", key="out")
+    return cmd
+
+
+_VERB_PARSERS: dict[str, Callable[[list[str]], dict[str, Any]]] = {
+    "QUERY": _parse_query,
+    "VALIDATE": _parse_validate,
+    "RESOLVE": _parse_resolve,
+    "PATCH": _parse_patch_or_append,
+    "UPDATE": _parse_patch_or_append,
+    "REPLACE": _parse_patch_or_append,
+    "APPEND": _parse_patch_or_append,
+    "MATERIALIZE": _parse_materialize,
+    "APPLY": _parse_apply,
+    "GENERATE": _parse_generate,
+    "CONVERT": _parse_convert,
+    "ADOPT": _parse_adopt,
+}
+
+
 def parse_line(line: str) -> dict[str, Any] | None:
     tokens = split_command(line)
     if not tokens:
@@ -31,59 +120,9 @@ def parse_line(line: str) -> dict[str, Any] | None:
     verb = tokens[0].upper()
     rest = tokens[1:]
     cmd: dict[str, Any] = {"verb": verb}
-
-    if verb == "QUERY":
-        cmd["target"] = rest[0] if rest else ""
-        if f := pick_flag(rest, "FILE"):
-            cmd["file"] = f
-        if f := pick_flag(rest, "FORMAT"):
-            cmd["format"] = f.lower()
-    elif verb == "VALIDATE":
-        cmd["path"] = rest[0] if rest else ""
-    elif verb == "RESOLVE":
-        cmd["text"] = " ".join(rest)
-        if f := pick_flag(rest, "FILE"):
-            cmd["file"] = f
-    elif verb in {"PATCH", "UPDATE", "REPLACE"}:
-        cmd["target"] = rest[0] if rest else ""
-        if f := pick_flag(rest, "WITH"):
-            cmd["with_path"] = f
-        if f := pick_flag(rest, "FILE"):
-            cmd["file"] = f
-    elif verb == "APPEND":
-        cmd["target"] = rest[0] if rest else ""
-        if f := pick_flag(rest, "WITH"):
-            cmd["with_path"] = f
-        if f := pick_flag(rest, "FILE"):
-            cmd["file"] = f
-    elif verb == "MATERIALIZE":
-        cmd["target"] = rest[0] if rest else ""
-        if f := pick_flag(rest, "TO") or pick_flag(rest, "DEST"):
-            cmd["dest"] = f
-        if f := pick_flag(rest, "FILE"):
-            cmd["file"] = f
-    elif verb == "APPLY":
-        cmd["target"] = rest[0] if rest else ""
-        if f := pick_flag(rest, "MODE"):
-            cmd["mode"] = f.lower()
-        if f := pick_flag(rest, "TO") or pick_flag(rest, "DEST"):
-            cmd["dest"] = f
-        if f := pick_flag(rest, "WITH"):
-            cmd["with_path"] = f
-        if f := pick_flag(rest, "FILE"):
-            cmd["file"] = f
-    elif verb == "GENERATE":
-        cmd["text"] = rest[0].strip('"').strip("'") if rest else ""
-        if f := pick_flag(rest, "OUT"):
-            cmd["out"] = f
-    elif verb == "CONVERT":
-        cmd["source"] = rest[0] if rest else ""
-        if f := pick_flag(rest, "OUT"):
-            cmd["out"] = f
-    elif verb == "ADOPT":
-        cmd["root"] = rest[0] if rest else "."
-        if f := pick_flag(rest, "OUT"):
-            cmd["out"] = f
+    parser = _VERB_PARSERS.get(verb)
+    if parser is not None:
+        cmd.update(parser(rest))
     else:
         cmd["args"] = rest
     return cmd
