@@ -10,11 +10,12 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+from typing import Any
 
 from ...workflows import declared_dependencies, find_declaration, workflow_commands
 
 
-def _render_json(declaration: pathlib.Path, workflows: dict, dependencies: dict) -> None:
+def _render_json(declaration: pathlib.Path, workflows: dict[str, Any], dependencies: dict[str, Any]) -> None:
     payload = {
         "file": str(declaration),
         "workflows": {name: [list(command) for command in commands] for name, commands in workflows.items()},
@@ -23,7 +24,7 @@ def _render_json(declaration: pathlib.Path, workflows: dict, dependencies: dict)
     print(json.dumps(payload, indent=2, sort_keys=True))
 
 
-def _render_text(declaration: pathlib.Path, workflows: dict, dependencies: dict) -> None:
+def _render_text(declaration: pathlib.Path, workflows: dict[str, Any], dependencies: dict[str, Any]) -> None:
     print(f"📋 {declaration}")
     if dependencies:
         print("\ndependencies:")
