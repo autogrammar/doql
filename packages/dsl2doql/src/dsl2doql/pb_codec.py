@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, NamedTuple
 
 from dsl2doql.grammar import parse_line, to_text
 from dsl2doql.result import DslResult
@@ -23,38 +23,61 @@ _BODY_MAP = {
 }
 
 
+class _FieldSpec(NamedTuple):
+    name: str
+    encode_default: str = ""
+    decode_default: str | None = None
+
+
+_BODY_SPECS: dict[str, tuple[_FieldSpec, ...]] = {
+    "query": (
+        _FieldSpec("target"),
+        _FieldSpec("file"),
+        _FieldSpec("format", encode_default="json"),
+    ),
+    "validate": (_FieldSpec("path"),),
+    "resolve": (_FieldSpec("text"), _FieldSpec("file")),
+    "patch": (
+        _FieldSpec("target"),
+        _FieldSpec("with_path"),
+        _FieldSpec("file"),
+    ),
+    "generate": (_FieldSpec("text"), _FieldSpec("out")),
+    "adopt": (
+        _FieldSpec("root", encode_default=".", decode_default="."),
+        _FieldSpec("out"),
+    ),
+    "materialize": (
+        _FieldSpec("target"),
+        _FieldSpec("dest"),
+        _FieldSpec("file"),
+    ),
+    "convert": (_FieldSpec("source"), _FieldSpec("out")),
+}
+
+
+def _populate_message(msg: Any, cmd: dict[str, Any], specs: tuple[_FieldSpec, ...]) -> None:
+    for spec in specs:
+        setattr(msg, spec.name, str(cmd.get(spec.name, spec.encode_default)))
+
+
+def _extract_message(msg: Any, specs: tuple[_FieldSpec, ...]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for spec in specs:
+        value = getattr(msg, spec.name)
+        if spec.decode_default is not None:
+            out[spec.name] = value or spec.decode_default
+        elif value:
+            out[spec.name] = value
+    return out
+
+
 def _set_body(envelope: command_pb2.DslEnvelope, cmd: dict[str, Any]) -> None:
     verb = str(cmd.get("verb", "")).upper()
     field = _BODY_MAP.get(verb)
     if not field:
         return
-    msg = getattr(envelope, field)
-    if verb == "QUERY":
-        msg.target = str(cmd.get("target", ""))
-        msg.file = str(cmd.get("file", ""))
-        msg.format = str(cmd.get("format", "json"))
-    elif verb == "VALIDATE":
-        msg.path = str(cmd.get("path", ""))
-    elif verb == "RESOLVE":
-        msg.text = str(cmd.get("text", ""))
-        msg.file = str(cmd.get("file", ""))
-    elif verb in {"PATCH", "UPDATE", "REPLACE"}:
-        msg.target = str(cmd.get("target", ""))
-        msg.with_path = str(cmd.get("with_path", ""))
-        msg.file = str(cmd.get("file", ""))
-    elif verb == "GENERATE":
-        msg.text = str(cmd.get("text", ""))
-        msg.out = str(cmd.get("out", ""))
-    elif verb == "ADOPT":
-        msg.root = str(cmd.get("root", "."))
-        msg.out = str(cmd.get("out", ""))
-    elif verb == "MATERIALIZE":
-        msg.target = str(cmd.get("target", ""))
-        msg.dest = str(cmd.get("dest", ""))
-        msg.file = str(cmd.get("file", ""))
-    elif verb == "CONVERT":
-        msg.source = str(cmd.get("source", ""))
-        msg.out = str(cmd.get("out", ""))
+    _populate_message(getattr(envelope, field), cmd, _BODY_SPECS[field])
 
 
 def envelope_to_dict(envelope: command_pb2.DslEnvelope) -> dict[str, Any]:
@@ -63,49 +86,7 @@ def envelope_to_dict(envelope: command_pb2.DslEnvelope) -> dict[str, Any]:
     field = _BODY_MAP.get(verb)
     if not field or envelope.WhichOneof("body") != field:
         return cmd
-    msg = getattr(envelope, field)
-    if verb == "QUERY":
-        if msg.target:
-            cmd["target"] = msg.target
-        if msg.file:
-            cmd["file"] = msg.file
-        if msg.format:
-            cmd["format"] = msg.format
-    elif verb == "VALIDATE" and msg.path:
-        cmd["path"] = msg.path
-    elif verb == "RESOLVE":
-        if msg.text:
-            cmd["text"] = msg.text
-        if msg.file:
-            cmd["file"] = msg.file
-    elif verb in {"PATCH", "UPDATE", "REPLACE"}:
-        if msg.target:
-            cmd["target"] = msg.target
-        if msg.with_path:
-            cmd["with_path"] = msg.with_path
-        if msg.file:
-            cmd["file"] = msg.file
-    elif verb == "GENERATE":
-        if msg.text:
-            cmd["text"] = msg.text
-        if msg.out:
-            cmd["out"] = msg.out
-    elif verb == "ADOPT":
-        cmd["root"] = msg.root or "."
-        if msg.out:
-            cmd["out"] = msg.out
-    elif verb == "MATERIALIZE":
-        if msg.target:
-            cmd["target"] = msg.target
-        if msg.dest:
-            cmd["dest"] = msg.dest
-        if msg.file:
-            cmd["file"] = msg.file
-    elif verb == "CONVERT":
-        if msg.source:
-            cmd["source"] = msg.source
-        if msg.out:
-            cmd["out"] = msg.out
+    cmd.update(_extract_message(getattr(envelope, field), _BODY_SPECS[field]))
     return cmd
 
 
