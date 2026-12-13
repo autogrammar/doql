@@ -1,0 +1,10 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-014",
+  "summary": "Reduce cmd_workflows cyclomatic complexity",
+  "workstream": "core",
+  "classification": {"kind": "SERVICE", "priority": "P2", "origin": "health"},
+  "allowedPaths": ["project/ticket-014/**", "TODO.md", "project/TICKETS.md", "doql/cli/commands/workflows.py"],
+  "forbiddenPaths": ["project/ticket-*/user-*.md"],
+  "stacks": [], "dependsOn": [], "conflictsWith": [], "integrationTicket": null
+}
