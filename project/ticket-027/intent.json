@@ -1,0 +1,73 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-027",
+  "summary": "Vite generator crashes: local slug shadows the slug() helper",
+  "workstream": "core",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-027/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "doql/generators/vite_gen.py",
+    "tests/test_vite_generator.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "ea4bfcede7cf6f2d2f6a623c8bd1b9a987cd3da1",
+    "targetBranch": "main",
+    "outcome": "`doql build` with a Vite interface writes vite.config.ts, tsconfig.json and index.html instead of raising UnboundLocalError.",
+    "nonGoals": [
+      "No change to the generated file contents."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Remove the two unused `slug = slug(spec.app_name)` assignments that made `slug` local and shadowed the imported helper.",
+      "components": [
+        {
+          "name": "core",
+          "paths": [
+            "doql/generators/vite_gen.py",
+            "tests/test_vite_generator.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/test_vite_generator.py"
+        ],
+        "evidence": "project/ticket-027/README.md"
+      }
+    ]
+  }
+}
