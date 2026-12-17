@@ -1,0 +1,73 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-026",
+  "summary": "Import the query handlers used by dsl2doql token dispatch",
+  "workstream": "core",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-026/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "packages/dsl2doql/src/dsl2doql/handlers/command.py",
+    "packages/dsl2doql/tests/test_token_dispatch.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "b1568cb949ef3801b0c969a396b4a268d3222f6d",
+    "targetBranch": "main",
+    "outcome": "dsl2doql token dispatch (handle_from_tokens, used by bus.py) reaches the QUERY, VALIDATE and RESOLVE handlers instead of returning a NameError result.",
+    "nonGoals": [
+      "No change to the handlers themselves or the grammar."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Import the three handlers from dsl2doql.handlers.query at module level; query.py does not import command.py, so there is no cycle.",
+      "components": [
+        {
+          "name": "core",
+          "paths": [
+            "packages/dsl2doql/src/dsl2doql/handlers/command.py",
+            "packages/dsl2doql/tests/test_token_dispatch.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q packages/dsl2doql/tests/test_token_dispatch.py"
+        ],
+        "evidence": "project/ticket-026/README.md"
+      }
+    ]
+  }
+}

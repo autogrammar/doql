@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from dsl2doql.result import DslResult
+from dsl2doql.handlers.query import handle_query, handle_resolve, handle_validate
 
 
 def _read_content(path: str) -> str:
