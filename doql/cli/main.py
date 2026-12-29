@@ -6,6 +6,7 @@ All actual command logic is in doql/cli/commands/.
 from __future__ import annotations
 
 import argparse
+import pathlib
 import sys
 from collections.abc import Callable
 from typing import cast
@@ -138,6 +139,7 @@ def create_parser() -> argparse.ArgumentParser:
     
     # docs
     s = sub.add_parser("docs", help="Generate documentation site")
+    s.add_argument("--check", action="store_true", help="Check docs/index.md without writing")
     s.set_defaults(func=cmd_docs)
 
     # adopt
@@ -202,14 +204,25 @@ def main() -> int:
     Returns:
         Exit code (0 for success, non-zero for errors)
     """
-    try:
-        from ..autoupdate import check_for_updates
-        check_for_updates("doql")
-    except Exception:
-        pass
+    args = create_parser().parse_args()
+    markdown_export = args.func is cmd_export and args.format == "markdown"
+    if args.func is cmd_export and args.output and (
+        markdown_export or pathlib.Path(args.output).name.lower() == "readme.md"
+    ):
+        from ..exporters.markdown import check_markdown_target
 
-    p = create_parser()
-    args = p.parse_args()
+        try:
+            check_markdown_target(pathlib.Path(args.output))
+        except (OSError, ValueError) as error:
+            print(error, file=sys.stderr)
+            return 1
+    if args.func is not cmd_docs and not markdown_export:
+        try:
+            from ..autoupdate import check_for_updates
+            check_for_updates("doql")
+        except Exception:
+            pass
+
     handler = cast(Callable[[argparse.Namespace], int], args.func)
     return handler(args)
 

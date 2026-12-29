@@ -1,0 +1,28 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-028",
+  "summary": "Check DOQL documentation drift without overwriting managed README projections (PLF-26116)",
+  "workstream": "core",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-028/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "doql/cli/commands/docs.py",
+    "doql/cli/main.py",
+    "doql/exporters/markdown/__init__.py",
+    "doql/generators/docs_gen.py",
+    "tests/test_docs_projection.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
