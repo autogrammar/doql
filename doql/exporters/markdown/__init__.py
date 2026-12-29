@@ -56,7 +56,19 @@ def export_markdown(spec: DoqlSpec, out: IO[str]) -> None:
     _write_deployment(spec, out)
 
 
+def check_markdown_target(path: pathlib.Path) -> None:
+    """Check before a CLI stream or library call opens a file for writing."""
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("Unsafe Markdown target")
+    if path.exists():
+        with path.open("rb") as stream:
+            first = stream.readline(512).removeprefix(b"\xef\xbb\xbf").lstrip()
+        if first.startswith(b"<!-- GENERATED"):
+            raise ValueError("Managed Markdown. Edit README.template.md or the formal manifest.")
+
+
 def export_markdown_file(spec: DoqlSpec, path: pathlib.Path) -> None:
     """Write DoqlSpec as Markdown to a file."""
+    check_markdown_target(pathlib.Path(path))
     with open(path, "w", encoding="utf-8") as f:
         export_markdown(spec, f)
